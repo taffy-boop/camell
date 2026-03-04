@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhatsApp Admin - Control Panel</title>
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; font-family: -apple-system, sans-serif;
+            background-color: #f0f2f5; display: flex; height: 100vh; overflow: hidden;
+        }
+
+        /* SIDEBAR */
+        .sidebar { width: 30%; min-width: 300px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+        .sidebar-header { background: #ededed; padding: 10px 16px; font-weight: bold; display: flex; justify-content: space-between; }
+        .user-list { flex: 1; overflow-y: auto; }
+        .user-item {
+            padding: 15px; display: flex; align-items: center; gap: 15px;
+            cursor: pointer; border-bottom: 1px solid #f2f2f2; position: relative;
+        }
+        .user-item.active { background: #ebebeb; }
+        .user-avatar { width: 45px; height: 45px; background: #00a884; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; }
+
+        /* CHAT AREA */
+        .main-chat { flex: 1; display: flex; flex-direction: column; background-color: #e5ddd5; background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png'); }
+        .chat-header { background: #ededed; padding: 10px 16px; display: flex; align-items: center; gap: 15px; border-bottom: 1px solid #ddd; }
+        #adminChatBox { flex: 1; padding: 20px 7%; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+
+        /* BUBBLE */
+        .msg { max-width: 65%; padding: 8px 12px; border-radius: 8px; font-size: 14px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); word-wrap: break-word; }
+        .msg-user { align-self: flex-start; background: white; border-radius: 0 8px 8px 8px; }
+        .msg-owner { align-self: flex-end; background: #dcf8c6; border-radius: 8px 0 8px 8px; }
+        .time { font-size: 10px; color: #999; float: right; margin-top: 5px; margin-left: 8px; }
+
+        /* NOTIFIKASI */
+        .badge {
+            background: #25d366; color: white; border-radius: 50%; width: 22px; height: 22px;
+            display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold;
+        }
+        .input-area { background: #f0f2f5; padding: 10px 16px; display: flex; gap: 10px; }
+        .input-area input { flex: 1; padding: 10px 15px; border: none; border-radius: 20px; outline: none; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="sidebar-header"><span>Daftar Chat</span><i class="ri-chat-new-line"></i></div>
+        <div class="user-list" id="userList"></div>
+    </div>
+
+    <div class="main-chat">
+        <div class="chat-header">
+            <img src="https://upload.wikimedia.org/wikipedia/commons/7/7c/Profile_avatar_placeholder_large.png" width="40">
+            <div><strong id="activeUserName">Pilih Pesan</strong><p id="activeUserStatus" style="margin:0; font-size:12px; color:#666;">-</p></div>
+        </div>
+        <div id="adminChatBox"></div>
+        <div class="input-area">
+            <input type="text" id="adminInput" placeholder="Ketik balasan...">
+            <button onclick="reply()" style="border:none; background:none; font-size:24px; color:#54656f; cursor:pointer;"><i class="ri-send-plane-2-fill"></i></button>
+        </div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyCxSErvEY2tMFldnCMVglWagbOrzvcx6k0",
+            authDomain: "chat-3a824.firebaseapp.com",
+            databaseURL: "https://chat-3a824-default-rtdb.firebaseio.com",
+            projectId: "chat-3a824",
+            storageBucket: "chat-3a824.firebasestorage.app",
+            messagingSenderId: "482671779762",
+            appId: "1:482671779762:web:98b9abc43d70e0537e0eab"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let currentUID = "";
+        let readCounts = JSON.parse(localStorage.getItem('admin_read_status')) || {};
+
+        // 1. MONITOR SIDEBAR & ANGKA NOTIFIKASI
+        db.ref('messages').on('value', (snapshot) => {
+            const userList = document.getElementById('userList');
+            userList.innerHTML = "";
+            
+            snapshot.forEach((child) => {
+                const uid = child.key;
+                const msgs = child.val();
+                const total = Object.keys(msgs).length;
+                
+                // Jika user ini yang sedang dibuka, update jumlah baca
+                if (uid === currentUID) {
+                    readCounts[uid] = total;
+                    localStorage.setItem('admin_read_status', JSON.stringify(readCounts));
+                }
+
+                const unread = total - (readCounts[uid] || 0);
+                let badgeHtml = unread > 0 ? `<div class="badge">${unread}</div>` : "";
+                
+                userList.innerHTML += `
+                    <div class="user-item ${uid === currentUID ? 'active' : ''}" onclick="loadChat('${uid}')">
+                        <div class="user-avatar"><i class="ri-user-3-fill"></i></div>
+                        <div style="flex:1"><strong>${uid}</strong><br><small>Klik untuk balas</small></div>
+                        ${badgeHtml}
+                    </div>`;
+            });
+        });
+
+        // 2. FUNGSI LOAD CHAT FULL (RESET KE 0 SAAT DIKLIK)
+        function loadChat(uid) {
+            currentUID = uid;
+            document.getElementById('activeUserName').innerText = uid;
+            document.getElementById('activeUserStatus').innerText = "Online";
+            
+            // Matikan listener lama & bersihkan layar
+            db.ref('messages/' + uid).off();
+            const chatBox = document.getElementById('adminChatBox');
+            chatBox.innerHTML = "";
+
+            // Aktifkan listener pesan
+            db.ref('messages/' + uid).on('value', (snapshot) => {
+                chatBox.innerHTML = "";
+                const data = snapshot.val();
+                
+                // Update status "sudah dibaca" agar notifikasi jadi 0
+                readCounts[uid] = data ? Object.keys(data).length : 0;
+                localStorage.setItem('admin_read_status', JSON.stringify(readCounts));
+
+                snapshot.forEach((msgSnap) => {
+                    const m = msgSnap.val();
+                    const type = m.sender === 'owner' ? 'msg-owner' : 'msg-user';
+                    chatBox.innerHTML += `
+                        <div class="msg ${type}">
+                            ${m.text} <span class="time">${m.timestamp || ''}</span>
+                        </div>`;
+                });
+                chatBox.scrollTop = chatBox.scrollHeight;
+            });
+        }
+
+        // 3. BALAS PESAN
+        function reply() {
+            const input = document.getElementById('adminInput');
+            if (input.value.trim() !== "" && currentUID !== "") {
+                db.ref('messages/' + currentUID).push({
+                    text: input.value, sender: 'owner',
+                    timestamp: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+                });
+                input.value = "";
+            }
+        }
+
+        document.getElementById('adminInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') reply(); });
+    </script>
+</body>
+</html>
